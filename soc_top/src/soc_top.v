@@ -28,6 +28,7 @@ module soc_top #(
 );
 
 wire sync_pulse;
+wire rst_l_internal;
 wire adc_capture_request;
 wire adc_sync = adc_capture_request;
 // 32 ADC samples/s alternative: replace the line above with
@@ -42,6 +43,17 @@ wire adc_serial_frame_prebuf;
 
 assign bb_clk_out = bb_clk_in;
 assign bb_apb_sync_clk = bb_clk_in;
+// Keep off-chip reset outputs on the short, unbuffered input path.
+assign CLRn = reset_n_from_mezokia;
+
+// Distribute the external reset through one placed logic buffer internally.
+xci2_buf reset_distribution_buf (
+    .a(reset_n_from_mezokia), .y(rst_l_internal)
+);
+
+xci2_buf adc_reset_output_buf (
+    .a(reset_n_from_mezokia), .y(ADC_RESETn)
+);
 
 xci2_buf clk_to_mezokia_buf (
     .a(bb_clk_in), .y(clk_to_mezokia)
@@ -50,30 +62,30 @@ xci2_buf clk_to_mezokia_buf (
 sync_strobe #(
     .CLK_FREQ_HZ(CLK_FREQ_HZ), .STROBE_FREQ_HZ(SYNC_FREQ_HZ)
 ) sync_strobe_inst (
-    .clk(bb_clk_in), .rst_l(reset_n_from_mezokia), .strobe(sync_pulse)
+    .clk(bb_clk_in), .rst_l(rst_l_internal), .strobe(sync_pulse)
 );
 
 dac045a #(
     .CLK_FREQ_HZ(CLK_FREQ_HZ), .SYNC_FREQ_HZ(SYNC_FREQ_HZ)
 ) dac045a_inst (
-    .clk(bb_clk_in), .rst_l(reset_n_from_mezokia),
+    .clk(bb_clk_in), .rst_l(rst_l_internal),
     .cfg_data(cfg_data), .cfg_frame(cfg_frame), .sync_i(sync_pulse),
-    .SDO(SDO), .SDI(SDI), .SCK(SCK), .CLRn(CLRn), .LDAc(LDAc), .CSn(CSn),
+    .SDO(SDO), .SDI(SDI), .SCK(SCK), .CLRn(), .LDAc(LDAc), .CSn(CSn),
     .adc_capture_request(adc_capture_request)
 );
 
 adc733_wrap adc733_inst (
-    .bb_clk_in(bb_clk_in), .rst_l(reset_n_from_mezokia),
+    .bb_clk_in(bb_clk_in), .rst_l(rst_l_internal),
     .sync_i(adc_sync),
     .SCLK(ADC_SCLK), .SDOFS(ADC_SDOFS), .SDO(ADC_SDO),
     .SDIFS(ADC_SDIFS), .SDI(ADC_SDI), .SE(ADC_SE),
-    .MCLK(ADC_MCLK), .RESETn(ADC_RESETn),
+    .MCLK(ADC_MCLK), .RESETn(),
     .DATA_O(adc_sample), .RD_EN(adc_rd_en),
     .CHANNEL(adc_channel), .OP_MODE()
 );
 
 adc_result_tx adc_result_tx_inst (
-    .clk(bb_clk_in), .rst_l(reset_n_from_mezokia),
+    .clk(bb_clk_in), .rst_l(rst_l_internal),
     .sample_data(adc_sample), .sample_channel(adc_channel),
     .sample_valid(adc_rd_en),
     .serial_data(adc_serial_data), .serial_frame(adc_serial_frame)

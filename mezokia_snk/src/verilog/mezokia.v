@@ -91,7 +91,7 @@ adc_result_rx adc_result_rx_inst (
 );
 
 // Power-up defaults: constant zero output.
-reg        step_coeff  = 1'b0;
+reg [1:0]  step_coeff  = 2'd0;
 reg [15:0] dac_limit   = 16'h0000;
 reg [1:0]  wave_mode = 2'd0;
 reg [2:0]  fall_rate = 3'd0;
@@ -233,7 +233,7 @@ end
 // a multi-byte register.
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-        step_coeff  <= 1'b0;
+        step_coeff  <= 2'd0;
         dac_limit   <= 16'h0000;
         wave_mode <= 2'd0;
         fall_rate <= 3'd0;
@@ -241,8 +241,9 @@ always @(posedge clk or negedge rst_n) begin
     end else if (write_data_valid) begin
         case (write_addr)
             ADDR_STEP_COEFF: begin
-                if ((write_size == 16'd1) && (write_byte_number == 16'd0))
-                    step_coeff <= write_data[0];
+                if ((write_size == 16'd1) && (write_byte_number == 16'd0) &&
+                    (write_data <= 8'd2))
+                    step_coeff <= write_data[1:0];
             end
 
             ADDR_DAC_LIMIT: begin
@@ -353,7 +354,7 @@ always @(*) begin
                 software_counter_frame[8*(SOFTWARE_COUNTER_SIZE-read_byte_number)-1 -: 8] : 8'h00;
 
         ADDR_STEP_COEFF:
-            read_data_byte = {7'b0000000, step_coeff};
+            read_data_byte = {6'b000000, step_coeff};
 
         ADDR_DAC_LIMIT:
             read_data_byte = (read_byte_number == 16'd0) ?

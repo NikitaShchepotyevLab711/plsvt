@@ -3,7 +3,7 @@ module dac_config_rx (
     input  wire        rst_l,
     input  wire        cfg_data,
     input  wire        cfg_frame,
-    output reg         step_coeff,
+    output reg  [1:0]  step_coeff,
     output reg  [15:0] dac_limit,
     output reg  [1:0]  wave_mode,
     output reg  [2:0]  fall_rate,
@@ -20,7 +20,7 @@ reg                  adc_request_toggle;
 
 always @(posedge clk or negedge rst_l) begin
     if (!rst_l) begin
-        step_coeff <= 1'b0;
+        step_coeff <= 2'd0;
         dac_limit  <= 16'h0000;
         wave_mode <= 2'd0;
         fall_rate <= 3'd0;
@@ -47,8 +47,9 @@ always @(posedge clk or negedge rst_l) begin
             end
         end else if (frame_d) begin
             if ((bit_count == FRAME_BITS) && !frame_error &&
-                (shift_reg[4:3] != 2'd3)) begin
-                step_coeff <= shift_reg[21];
+                (shift_reg[4:3] != 2'd3) &&
+                ({shift_reg[23], shift_reg[21]} != 2'd3)) begin
+                step_coeff <= {shift_reg[23], shift_reg[21]};
                 dac_limit  <= shift_reg[20:5];
                 wave_mode <= shift_reg[4:3];
                 fall_rate <= shift_reg[2:0];

@@ -24,11 +24,11 @@ module dac045a #(
 );
 
 wire [15:0] generated_code;
-wire        step_coeff;
+wire [1:0]  step_coeff;
 wire [15:0] dac_limit;
 wire [1:0]  wave_mode;
 wire [2:0]  fall_rate;
-wire        update_mode;
+wire [1:0]  update_mode;
 wire        dac_rdy;
 wire        dac_value_valid;
 
@@ -38,24 +38,28 @@ wire [15:0] dac_code = dynamic_enable ? generated_code : dac_limit;
 
 localparam integer SYNC_PERIOD_CYCLES = CLK_FREQ_HZ / SYNC_FREQ_HZ;
 localparam integer UPDATE_INTERVAL_10X = SYNC_PERIOD_CYCLES / 10;
+localparam integer UPDATE_INTERVAL_100X = SYNC_PERIOD_CYCLES / 100;
 localparam integer UPDATE_COUNTER_WIDTH = $clog2(SYNC_PERIOD_CYCLES);
 reg [UPDATE_COUNTER_WIDTH-1:0] update_counter;
-reg [3:0]  extra_update_count;
+reg [6:0]  extra_update_count;
 
-wire extra_update = dynamic_enable && update_mode && (extra_update_count != 4'd9) &&
-                    (update_counter == UPDATE_INTERVAL_10X - 1'b1);
+wire extra_update = dynamic_enable &&
+    (((update_mode == 2'd1) && (extra_update_count != 7'd9) &&
+      (update_counter == UPDATE_INTERVAL_10X - 1)) ||
+     ((update_mode == 2'd2) && (extra_update_count != 7'd99) &&
+      (update_counter == UPDATE_INTERVAL_100X - 1)));
 wire dac_update = sync_i | extra_update;
 
 always @(posedge clk or negedge rst_l) begin
     if (!rst_l) begin
         update_counter <= {UPDATE_COUNTER_WIDTH{1'b0}};
-        extra_update_count <= 4'd0;
+        extra_update_count <= 7'd0;
     end else if (sync_i) begin
         update_counter <= {UPDATE_COUNTER_WIDTH{1'b0}};
-        extra_update_count <= 4'd0;
-    end else if (!dynamic_enable || !update_mode) begin
+        extra_update_count <= 7'd0;
+    end else if (!dynamic_enable || (update_mode == 2'd0)) begin
         update_counter <= {UPDATE_COUNTER_WIDTH{1'b0}};
-        extra_update_count <= 4'd0;
+        extra_update_count <= 7'd0;
     end else if (extra_update) begin
         update_counter <= {UPDATE_COUNTER_WIDTH{1'b0}};
         extra_update_count <= extra_update_count + 1'b1;
