@@ -44,6 +44,7 @@ always @(*) begin
         8'h11: data_size = 16'd2;
         8'h12: data_size = 16'd1;
         8'h13: data_size = 16'd1;
+        8'h14: data_size = 16'd1;
         8'h20: data_size = 16'd10;
         default: data_size = 16'd1;
     endcase

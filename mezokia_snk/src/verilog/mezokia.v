@@ -1,6 +1,10 @@
 module mezokia #(
     parameter integer CLK_FREQ_HZ = 4_000_000,
-    parameter [7:0]   BOARD_ADDRESS = 8'h00
+    parameter [7:0]   BOARD_ADDRESS = 8'h00,
+    // 0 выбирает исходные коды для сравнения на той же плате.
+    parameter         ADC_FILTER_ENABLE = 1'b0,
+    parameter signed [15:0] ADC_K_Q15 = 16'sd30310,
+    parameter signed [15:0] ADC_RHO_Q15 = 16'sd27852
 ) (
     // Independent 8 MHz POR clock on TP3; system clock is from 5510TC028.
     input  wire        POR_CLK_8MHZ,
@@ -37,9 +41,12 @@ localparam [7:0] ADDR_STEP_COEFF   = 8'h10;
 localparam [7:0] ADDR_DAC_LIMIT    = 8'h11;
 localparam [7:0] ADDR_WAVE_MODE    = 8'h12;
 localparam [7:0] ADDR_FALL_RATE    = 8'h13;
+localparam [7:0] ADDR_FILTER_EN    = 8'h14;
 localparam [7:0] ADDR_ADC_VALUE    = 8'h20;
 
 wire clk = CLK_FROM_5510;
+
+reg adc_filter_enable;
 
 // Hold reset long enough for the independently configured 5510 FPGA to
 // become ready. The requested eight-stage zero-initialized release pipe then
@@ -89,6 +96,24 @@ adc_result_rx adc_result_rx_inst (
     .sample_channel(adc_latest_channel),
     .sample_valid(adc_latest_valid)
 );
+
+// Фильтр принимает знаковый код в дополнительном представлении.
+// Один импульс adc_latest_valid соответствует одному новому отсчёту.
+wire signed [15:0] adc_filtered_value;
+adc_iir_comb #(
+    .K_Q15(ADC_K_Q15),
+    .RHO_Q15(ADC_RHO_Q15)
+) adc_iir_comb_inst (
+    .clk(clk),
+    .rst_n(rst_n),
+    .sample_in($signed(adc_latest_value)),
+    .input_valid(adc_latest_valid),
+    .sample_out(adc_filtered_value),
+    .output_valid()
+);
+
+// На старте пакета 0x20 берём последний завершённый результат.
+wire [15:0] adc_report_value = adc_filter_enable ? adc_filtered_value : adc_latest_value;
 
 // Power-up defaults: constant zero output.
 reg [1:0]  step_coeff  = 2'd0;
@@ -238,6 +263,7 @@ always @(posedge clk or negedge rst_n) begin
         wave_mode <= 2'd0;
         fall_rate <= 3'd0;
         dac_limit_high_staging <= 8'h00;
+        adc_filter_enable <= ADC_FILTER_ENABLE;
     end else if (write_data_valid) begin
         case (write_addr)
             ADDR_STEP_COEFF: begin
@@ -265,6 +291,12 @@ always @(posedge clk or negedge rst_n) begin
             ADDR_FALL_RATE: begin
                 if ((write_size == 16'd1) && (write_byte_number == 16'd0))
                     fall_rate <= write_data[2:0];
+            end
+
+            ADDR_FILTER_EN: begin
+                if ((write_size == 16'd1) && (write_byte_number == 16'd0) &&
+                    (write_data <= 8'd1))
+                    adc_filter_enable <= write_data[0];
             end
 
             default: ;
@@ -307,7 +339,7 @@ wire        encoder_data_read;
 wire [15:0] read_size;
 rd_addr_controller #(
     .FIRST_ADDR(TIMER_ADDR),
-    .LAST_ADDR (ADDR_FALL_RATE)
+    .LAST_ADDR (ADDR_FILTER_EN)
 ) rd_addr_controller_inst (
     .clk              (clk),
     .rst_n            (usb_rst_n),
@@ -340,7 +372,7 @@ always @(posedge clk or negedge rst_n) begin
     if (!rst_n)
         adc_read_snapshot <= 16'd0;
     else if (encoder_start && (read_addr == ADDR_ADC_VALUE))
-        adc_read_snapshot <= adc_latest_value;
+        adc_read_snapshot <= adc_report_value;
 end
 
 reg [7:0] read_data_byte;
@@ -365,6 +397,9 @@ always @(*) begin
 
         ADDR_FALL_RATE:
             read_data_byte = {5'b00000, fall_rate};
+
+        ADDR_FILTER_EN:
+            read_data_byte = {7'b0000000, adc_filter_enable};
 
         ADDR_ADC_VALUE:
             if (read_byte_number == 16'd0)
